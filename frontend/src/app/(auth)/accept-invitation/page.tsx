@@ -1,0 +1,3 @@
+import Link from 'next/link';
+import { AuthFrame } from '@/features/auth/auth-forms';
+export default function InvitationPage(){return <AuthFrame title="Invitations aren’t enabled yet" description="Organisation invitations are not supported by the current backend."><p className="text-sm text-[var(--text-muted)]">Ask an organisation administrator to register a supported account, or choose a role to create your own account.</p><Link href="/register" className="mt-5 inline-flex min-h-10 items-center rounded-lg bg-[var(--accent)] px-4 text-sm font-medium text-white">Choose account type</Link></AuthFrame>}

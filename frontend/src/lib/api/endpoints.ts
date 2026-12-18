@@ -1,0 +1,23 @@
+import { apiClient, unwrap } from './client';
+import type { ApiEnvelope, ApiUser, AuditEvent, CollectionPoint, InventoryLot, NotificationRecord, PickupTask, RequestCreateInput, RequestCreated, RequestGraph, RequestRecord } from '@/types/api';
+async function request<T>(promise:Promise<{data:ApiEnvelope<T>}>):Promise<T>{return unwrap((await promise).data);}
+export const authApi={
+  login:async(body:{email:string;password:string})=>(await request<{user:ApiUser}>(apiClient.post('/auth/login',body))).user,
+  me:()=>request<ApiUser>(apiClient.get('/auth/me')),
+  logout:()=>request<Record<string,never>>(apiClient.post('/auth/logout',{})),
+  refresh:()=>request<{user:ApiUser}>(apiClient.post('/auth/refresh',{})),
+  registerRequester:(body:{name:string;email:string;password:string;phone?:string;orgName:string})=>request<ApiUser>(apiClient.post('/auth/register/entity-a',body)),
+  registerProvider:(body:{name:string;email:string;password:string;phone?:string;orgName:string})=>request<ApiUser>(apiClient.post('/auth/register/entity-b',body)),
+  registerVolunteer:(body:{name:string;email:string;password:string;phone?:string})=>request<ApiUser>(apiClient.post('/auth/register/volunteer',body)),
+  forgotPassword:(email:string)=>request<{accepted:boolean}>(apiClient.post('/auth/forgot-password',{email})),
+  resetPassword:(token:string,password:string)=>request<{reset:boolean}>(apiClient.post('/auth/reset-password',{token,password})),
+  changePassword:(currentPassword:string,newPassword:string)=>request<{changed:boolean}>(apiClient.post('/auth/change-password',{currentPassword,newPassword}))
+};
+export const requestApi={list:()=>request<RequestRecord[]>(apiClient.get('/requests')),create:(body:RequestCreateInput)=>request<RequestCreated>(apiClient.post('/requests',body)),get:(id:string)=>request<RequestGraph>(apiClient.get(`/requests/${encodeURIComponent(id)}`)),cancel:(id:string)=>request<RequestRecord>(apiClient.post(`/requests/${encodeURIComponent(id)}/cancel`,{}))};
+export const providerApi={inventory:()=>request<InventoryLot[]>(apiClient.get('/inventory')),collectionPoints:()=>request<CollectionPoint[]>(apiClient.get('/collection-points')),createPoint:(body:Omit<CollectionPoint,'pointId'|'organisationId'|'status'>)=>request<CollectionPoint>(apiClient.post('/collection-points',body)),createLot:(body:{collectionPointId:string;itemType:string;category?:string;condition:string;unit:string;totalQty:number})=>request<InventoryLot>(apiClient.post('/inventory/lots',body)),allocations:()=>request<import('@/types/api').Allocation[]>(apiClient.get('/allocations')),accept:(id:string)=>request<import('@/types/api').Allocation>(apiClient.post(`/allocations/${encodeURIComponent(id)}/accept`,{})),reject:(id:string,reason:string)=>request<import('@/types/api').Allocation>(apiClient.post(`/allocations/${encodeURIComponent(id)}/reject`,{reason})),schedule:(id:string,scheduledAt:string)=>request<{allocation:import('@/types/api').Allocation;task:PickupTask}>(apiClient.post(`/allocations/${encodeURIComponent(id)}/schedule-dispatch`,{scheduledAt}))};
+export const volunteerApi={availableTasks:()=>request<PickupTask[]>(apiClient.get('/pickup-tasks/available')),myTasks:()=>request<PickupTask[]>(apiClient.get('/pickup-tasks/mine')),claim:(id:string)=>request<PickupTask>(apiClient.post(`/pickup-tasks/${encodeURIComponent(id)}/claim`,{})),pickup:(id:string)=>request<{task:PickupTask;allocation:import('@/types/api').Allocation}>(apiClient.post(`/pickup-tasks/${encodeURIComponent(id)}/pickup`,{})),submitDelivery:(id:string,quantity:number,notes?:string)=>request<import('@/types/api').Allocation>(apiClient.post(`/deliveries/${encodeURIComponent(id)}/submit`,{quantity,notes}))};
+export const deliveryApi={confirm:(allocationId:string,quantity:number)=>request<import('@/types/api').Allocation>(apiClient.post(`/deliveries/${encodeURIComponent(allocationId)}/confirm`,{quantity}))};
+export const accountApi={profile:()=>authApi.me(),updateProfile:(body:{name?:string;phone?:string})=>request<ApiUser>(apiClient.patch('/users/me',body)),organisation:(id:string)=>request<Record<string,unknown>>(apiClient.get(`/organisations/${encodeURIComponent(id)}`)),updateOrganisation:(id:string,body:Record<string,unknown>)=>request<Record<string,unknown>>(apiClient.patch(`/organisations/${encodeURIComponent(id)}`,body))};
+export const notificationsApi={list:()=>request<NotificationRecord[]>(apiClient.get('/notifications'))};
+export const auditApi={resource:(type:string,id:string)=>request<AuditEvent[]>(apiClient.get(`/audit/${encodeURIComponent(type)}/${encodeURIComponent(id)}`))};
+export const dashboardApi={get:()=>request<Record<string,unknown>>(apiClient.get('/dashboard'))};

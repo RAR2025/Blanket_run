@@ -1,0 +1,5 @@
+import type { ApiUser, Role } from '@/types/api';
+export function roleHome(user:Role|Pick<ApiUser,'role'|'organisationType'>){const role=typeof user==='string'?user:user.role;if(typeof user!=='string'&&user.organisationType==='ENTITY_B')return '/provider/dashboard';if(role==='VOLUNTEER')return '/volunteer/dashboard';if(role==='PLATFORM_ADMIN')return '/admin/dashboard';if(role==='DELIVERY_COORDINATOR')return '/coordinator/dashboard';if(role==='INVENTORY_MANAGER')return '/provider/dashboard';return '/requester/dashboard';}
+export function formatDate(date?:string,options:Intl.DateTimeFormatOptions={dateStyle:'medium'}){if(!date)return 'Not scheduled';const n=new Date(date);return Number.isNaN(n.getTime())?'Date unavailable':new Intl.DateTimeFormat(undefined,options).format(n);}
+export function formatQty(qty:number,unit:string){return `${new Intl.NumberFormat().format(qty)} ${unit}${qty===1?'':'s'}`;}
+export function shortId(id:string){return id.length>12?`${id.slice(0,6)}…${id.slice(-4)}`:id;}
