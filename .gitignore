@@ -1,0 +1,17 @@
+GEMINI.md
+CLAUDE.md
+AGENTS.md
+.codex
+.claude
+.agents
+.gemini
+node_modules/
+dist/
+.next/
+coverage/
+out/
+*.tsbuildinfo
+
+.env
+.env.*
+!.env.example
