@@ -29,7 +29,14 @@ async function issueSession(user:Record<string,unknown>) {
   await put(record('SESSION',`REFRESH#${hash(refresh)}`,'SESSION',{sessionId,userId:user.userId,tokenHash:hash(refresh),status:'ACTIVE',expiresAt:Date.now()+30*86400000,g1pk:`SESSIONUSER#${user.userId}`,g1sk:sessionId}));
   return {access,refresh,principal};
 }
-export async function verifyAccess(token:string):Promise<Principal>{try{const v=await jwtVerify(token,key(env.JWT_ACCESS_SECRET));return v.payload as unknown as Principal;}catch{throw new AppError(401,'UNAUTHENTICATED','Access token is invalid or expired');}}
+export async function verifyAccess(token:string):Promise<Principal>{
+  let principal: Principal;
+  try{const v=await jwtVerify(token,key(env.JWT_ACCESS_SECRET));principal=v.payload as unknown as Principal;}catch{throw new AppError(401,'UNAUTHENTICATED','Access token is invalid or expired');}
+  const user=await get<Record<string,unknown>>(`USER#${principal.userId}`,'PROFILE');
+  if(!user) throw new AppError(401,'UNAUTHENTICATED','User account no longer exists');
+  if(user.isActive===false) throw new AppError(403,'ACCOUNT_SUSPENDED','Account is suspended');
+  return principal;
+}
 export async function rotate(refresh:string) {
   const h=hash(refresh); const session=await get<Record<string,unknown>>(`REFRESH#${h}`,'SESSION');
   if(!session||session.status==='REVOKED'||Number(session.expiresAt)<Date.now()) throw new AppError(401,'INVALID_REFRESH_TOKEN','Refresh credential is invalid or expired');
@@ -38,6 +45,24 @@ export async function rotate(refresh:string) {
   return issueSession(user);
 }
 export async function revoke(userId:string) { const q=await query({IndexName:'gsi1',KeyConditionExpression:'g1pk = :u',ExpressionAttributeValues:{':u':`SESSIONUSER#${userId}`}}); await Promise.all((q.Items??[]).filter(x=>x.status==='ACTIVE').map(x=>put({...x,status:'REVOKED',revokedAt:now(),updatedAt:now()} as never,'#s = :active',{ '#s':'status'},{':active':'ACTIVE'}))); }
-export async function forgotPassword(email:string) {const q=await query({IndexName:'gsi1',KeyConditionExpression:'g1pk = :e',ExpressionAttributeValues:{':e':`EMAIL#${email.toLowerCase().trim()}`},Limit:1});const user=q.Items?.[0];if(user?.entity==='USER'&&user.isActive){const token=randomBytes(32).toString('base64url');await put(record('PASSWORD_RESET',`PASSWORD_RESET#${hash(token)}`,'TOKEN',{userId:user.userId,expiresAt:Date.now()+3600000}));const {enqueue}=await import('../../services/outbox.js');await enqueue('PASSWORD_RESET',email,{token,name:user.name});}return {accepted:true};}
-export async function resetPassword(token:string,password:string) {const pk=`PASSWORD_RESET#${hash(token)}`,item=await get<Record<string,unknown>>(pk,'TOKEN');if(!item||Number(item.expiresAt)<Date.now())throw new AppError(400,'INVALID_RESET_TOKEN','Password reset token is invalid or expired');const user=await get<Record<string,unknown>>(`USER#${item.userId}`,'PROFILE');if(!user)throw new AppError(404,'NOT_FOUND','User not found');user.passwordHash=await argon2.hash(password,{type:argon2.argon2id});user.updatedAt=now();await put(user as never);await put(record('PASSWORD_RESET',pk,'TOKEN',{...item,usedAt:now(),status:'USED'}));await revoke(String(user.userId));return {reset:true};}
+export async function forgotPassword(email:string) {const q=await query({IndexName:'gsi1',KeyConditionExpression:'g1pk = :e',ExpressionAttributeValues:{':e':`EMAIL#${email.toLowerCase().trim()}`},Limit:1});const user=q.Items?.[0];if(user?.entity==='USER'&&user.isActive){const token=randomBytes(32).toString('base64url');await put(record('PASSWORD_RESET',`PASSWORD_RESET#${hash(token)}`,'TOKEN',{userId:user.userId,status:'ACTIVE',expiresAt:Date.now()+3600000}));const {enqueue}=await import('../../services/outbox.js');await enqueue('PASSWORD_RESET',email,{token,name:user.name});}return {accepted:true};}
+export async function resetPassword(token:string,password:string) {
+  const pk=`PASSWORD_RESET#${hash(token)}`,item=await get<Record<string,unknown>>(pk,'TOKEN');
+  if(!item||item.status==='USED'||Number(item.expiresAt)<Date.now())throw new AppError(400,'INVALID_RESET_TOKEN','Password reset token is invalid or expired');
+  const user=await get<Record<string,unknown>>(`USER#${item.userId}`,'PROFILE');
+  if(!user)throw new AppError(404,'NOT_FOUND','User not found');
+  const updatedUser={...user,passwordHash:await argon2.hash(password,{type:argon2.argon2id}),updatedAt:now()};
+  const usedToken={...item,usedAt:now(),status:'USED',updatedAt:now()};
+  const tableName=(await import('../../database/client.js')).table('main');
+  try{
+    await transact([
+      {Put:{TableName:tableName,Item:usedToken,ConditionExpression:'attribute_exists(pk) AND (attribute_not_exists(#s) OR #s <> :used) AND expiresAt >= :now',ExpressionAttributeNames:{'#s':'status'},ExpressionAttributeValues:{':used':'USED',':now':Date.now()}}},
+      {Put:{TableName:tableName,Item:updatedUser,ConditionExpression:'attribute_exists(pk)'}}
+    ]);
+  }catch{
+    throw new AppError(400,'INVALID_RESET_TOKEN','Password reset token is invalid or expired');
+  }
+  await revoke(String(user.userId));
+  return {reset:true};
+}
 export async function changePassword(userId:string,current:string,next:string) {const user=await get<Record<string,unknown>>(`USER#${userId}`,'PROFILE');if(!user||!await argon2.verify(String(user.passwordHash),current))throw new AppError(400,'CURRENT_PASSWORD_INVALID','Current password is incorrect');user.passwordHash=await argon2.hash(next,{type:argon2.argon2id});user.updatedAt=now();await put(user as never);await revoke(userId);return {changed:true};}
